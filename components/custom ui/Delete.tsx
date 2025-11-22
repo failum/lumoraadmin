@@ -45,7 +45,7 @@ const Delete: React.FC<DeleteProps> = ({ item, id }) => {
   }
   return (
     <AlertDialog>
-      <AlertDialogTrigger>
+      <AlertDialogTrigger asChild>
         <Button className="bg-red-1 text-white">
           <Trash className="h-4 w-4" />
         </Button>

@@ -16,7 +16,7 @@ const ImageUpload: React.FC<ImageUploadProps> = ({ value, onChange, onRemove }) 
 
   return (
     <div className="space-y-4">
-      <CldUploadWidget uploadPreset="admin-ecommerce" onUpload={handleUpload}>
+      <CldUploadWidget uploadPreset="lumora" onUpload={handleUpload}>
         {({ open }) => (
           <button
             type="button"

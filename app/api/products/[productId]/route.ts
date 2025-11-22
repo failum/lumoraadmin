@@ -1,7 +1,7 @@
 import Collection from "@/lib/models/Collection";
 import Product from "@/lib/models/Product";
 import { connectToDB } from "@/lib/mongoDB";
-import { auth } from "@clerk/nextjs";
+
 
 import { NextRequest, NextResponse } from "next/server";
 
@@ -41,19 +41,13 @@ export const GET = async (
   }
 };
 
-// Handle POST request for updating a product by ID
+
 // Handle POST request for updating a product by ID
 export const POST = async (
   req: NextRequest,
   { params }: { params: { productId: string } }
 ) => {
   try {
-    const { userId } = auth();
-
-    if (!userId) {
-      return new NextResponse("Unauthorized", { status: 401 });
-    }
-
     await connectToDB();
 
     const product = await Product.findById(params.productId);
@@ -65,7 +59,7 @@ export const POST = async (
       );
     }
 
-    // Extract the request body fields, including the datasheet and quantity fields
+    // Extract the request body fields
     const {
       title,
       description,
@@ -77,42 +71,94 @@ export const POST = async (
       colors,
       price,
       expense,
-      quantity,  // Added quantity field
-      datasheet, // Include datasheet URL field
+      quantity,
+      datasheet,
     } = await req.json();
 
     if (!title || !description || !media || !category || !price || !expense || quantity === undefined) {
       return new NextResponse("Not enough data to update product", { status: 400 });
     }
 
-    // Preserve the existing datasheet if none is provided in the request
-    const finalDatasheet = datasheet || product.datasheet; // If no new datasheet, keep the old one
+    // Preserve the existing datasheet if none is provided
+    const finalDatasheet = datasheet || product.datasheet;
 
-    // Identify collections to add and remove
-    const addedCollections = collections.filter(
-      (collectionId: string) => !product.collections.includes(collectionId)
+    // ✅ Validate that all new collection IDs exist
+    const validCollections = [];
+    if (collections && collections.length > 0) {
+      for (const collectionId of collections) {
+        const collection = await Collection.findById(collectionId);
+        if (collection) {
+          validCollections.push(collectionId);
+          console.log(`✅ Found valid collection: ${collectionId}`);
+        } else {
+          console.warn(`⚠️ Collection not found: ${collectionId}`);
+        }
+      }
+    }
+
+    // ✅ Identify collections to add and remove (using valid collections only)
+    const currentCollections = product.collections.map((id: any) => id.toString());
+    const newCollections = validCollections.map((id: any) => id.toString());
+
+    const addedCollections = newCollections.filter(
+      (collectionId: string) => !currentCollections.includes(collectionId)
     );
 
-    const removedCollections = product.collections.filter(
-      (collectionId: string) => !collections.includes(collectionId)
+    const removedCollections = currentCollections.filter(
+      (collectionId: string) => !newCollections.includes(collectionId)
     );
 
-    // Update collections with this product
-    await Promise.all([
-      ...addedCollections.map((collectionId: string) =>
-        Collection.findByIdAndUpdate(collectionId, {
-          $push: { products: product._id },
-        })
-      ),
-      // Remove product from collections
-      ...removedCollections.map((collectionId: string) =>
-        Collection.findByIdAndUpdate(collectionId, {
-          $pull: { products: product._id },
-        })
-      ),
-    ]);
+    console.log(`🔄 Collection changes for product ${product._id}:`);
+    console.log(`- Current collections: ${currentCollections}`);
+    console.log(`- New collections: ${newCollections}`);
+    console.log(`- Added: ${addedCollections}`);
+    console.log(`- Removed: ${removedCollections}`);
 
-    // Update product with the new data, including the quantity and the preserved datasheet
+    // ✅ Update collections - add product to new collections
+    if (addedCollections.length > 0) {
+      await Promise.all(
+        addedCollections.map((collectionId: string) =>
+          Collection.findByIdAndUpdate(
+            collectionId,
+            { $addToSet: { products: product._id } },
+            { new: true }
+          )
+        )
+      );
+      console.log(`✅ Added product to collections: ${addedCollections}`);
+    }
+
+    // ✅ Update collections - remove product from old collections
+    if (removedCollections.length > 0) {
+      await Promise.all(
+        removedCollections.map((collectionId: string) =>
+          Collection.findByIdAndUpdate(
+            collectionId,
+            { $pull: { products: product._id } },
+            { new: true }
+          )
+        )
+      );
+      console.log(`✅ Removed product from collections: ${removedCollections}`);
+    }
+
+    // ✅ CRITICAL FIX: Even if no collections changed, ensure the product exists in all current collections
+    // This handles cases where the product might be missing from collection products array
+    if (addedCollections.length === 0 && removedCollections.length === 0 && validCollections.length > 0) {
+      console.log(`🔄 No collection changes detected, ensuring product exists in all collections...`);
+      await Promise.all(
+        validCollections.map((collectionId: string) =>
+          Collection.findByIdAndUpdate(
+            collectionId,
+            { $addToSet: { products: product._id } }, // Use addToSet to ensure existence without duplicates
+            { new: true }
+          )
+        )
+      );
+      console.log(`✅ Ensured product exists in all ${validCollections.length} collections`);
+    }
+
+    // ✅ Update product with the new data (using valid collections)
     const updatedProduct = await Product.findByIdAndUpdate(
       product._id,
       {
@@ -120,19 +166,30 @@ export const POST = async (
         description,
         media,
         category,
-        collections,
+        collections: validCollections,
         tags,
         sizes,
         colors,
         price,
         expense,
-        quantity, // Ensure quantity is updated
-        datasheet: finalDatasheet, // Ensure datasheet is updated or preserved
+        quantity,
+        datasheet: finalDatasheet,
       },
       { new: true }
     ).populate({ path: "collections", model: Collection });
 
     await updatedProduct.save();
+
+    console.log(`✅ Successfully updated product: ${updatedProduct.title}`);
+    console.log(`✅ New category: ${updatedProduct.category}`);
+    console.log(`✅ Collections count: ${updatedProduct.collections.length}`);
+
+    // ✅ Verify the update worked by checking collection products count
+    for (const collectionId of validCollections) {
+      const collection = await Collection.findById(collectionId);
+      const productInCollection = collection.products.includes(product._id);
+      console.log(`🔍 Verification - Collection ${collectionId}: Product exists = ${productInCollection}, Total products = ${collection.products.length}`);
+    }
 
     return NextResponse.json(updatedProduct, { status: 200 });
   } catch (err) {
@@ -146,11 +203,7 @@ export const DELETE = async (
   { params }: { params: { productId: string } }
 ) => {
   try {
-    const { userId } = auth();
-
-    if (!userId) {
-      return new NextResponse("Unauthorized", { status: 401 });
-    }
+ 
 
     await connectToDB();
 

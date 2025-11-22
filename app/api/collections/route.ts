@@ -1,16 +1,12 @@
 import { connectToDB } from "@/lib/mongoDB";
-import { auth } from "@clerk/nextjs";
+
 import { NextRequest, NextResponse } from "next/server";
 
 import Collection from "@/lib/models/Collection";
 
 export const POST = async (req: NextRequest) => {
   try {
-    const { userId } = auth()
-
-    if (!userId) {
-      return new NextResponse("Unauthorized", { status: 403 })
-    }
+   
 
     await connectToDB()
 
@@ -43,15 +39,22 @@ export const POST = async (req: NextRequest) => {
 
 export const GET = async (req: NextRequest) => {
   try {
-    await connectToDB()
+    await connectToDB();
 
-    const collections = await Collection.find().sort({ createdAt: "desc" })
+    // Populate products to get accurate count
+    const collections = await Collection.find()
+      .sort({ createdAt: "desc" })
+      .populate({ path: "products", select: "_id title" }); // <- populate
 
-    return NextResponse.json(collections, { status: 200 })
+ 
+
+    return NextResponse.json(collections, { status: 200 });
   } catch (err) {
-    console.log("[collections_GET]", err)
-    return new NextResponse("Internal Server Error", { status: 500 })
+    console.log("[collections_GET]", err);
+    return new NextResponse("Internal Server Error", { status: 500 });
   }
-}
+};
 
 export const dynamic = "force-dynamic";
+
+
