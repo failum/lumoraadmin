@@ -7,8 +7,8 @@ import { ClerkProvider } from "@clerk/nextjs";
 const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "microplug - Admin Auth",
-  description: "Admin dashboard to manage Microplug's data",
+  title: "lumora - Admin Auth",
+  description: "Admin dashboard to manage lumora's data",
 };
 
 export default function RootLayout({
